@@ -3,6 +3,7 @@
 namespace Plank\FilamentMediable\Actions;
 
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Plank\Mediable\Media;
 
@@ -68,7 +69,7 @@ class DeleteMedia
             ->all();
     }
 
-    protected function table(): \Illuminate\Database\Query\Builder
+    protected function table(): Builder
     {
         return DB::connection(config('mediable.connection_name'))->table(config('mediable.mediables_table', 'mediables'));
     }
