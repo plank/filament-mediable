@@ -22,8 +22,31 @@
         }
     },
     "config": {
-        "sort-packages": true
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
     },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "require-dev": {
+        "astrotomic/laravel-translatable": "^11.0",
+        "orchestra/testbench": "^10.0 || ^11.0",
+        "pestphp/pest": "^3.0 || ^4.0"
+    },
+    "suggest": {
+        "astrotomic/laravel-translatable": "Enables translated metadata fields and search across locales."
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Plank\\FilamentMediable\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Plank\\FilamentMediable\\FilamentMediableServiceProvider"
+            ]
+        }
+    }
 }
