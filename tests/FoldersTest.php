@@ -91,14 +91,75 @@ it('reads the directory from the query string and builds breadcrumbs', function 
     expect($component->instance()->breadcrumbs)->toBe([['name' => 'a', 'path' => 'a'], ['name' => 'b', 'path' => 'a/b']]);
 });
 
-it('searches by title within the current directory only', function () {
+it('searches all directories and shows where each match lives', function () {
     $inside = createStoredWithTitle('a', 'one', 'Parliament Hill');
-    $outside = createStoredWithTitle('b', 'two', 'Parliament Square');
+    $outside = createStoredWithTitle('b/c', 'two', 'Parliament Square');
+    $other = createStoredWithTitle('b', 'three', 'Niagara Falls');
 
     Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
         ->searchTable('Parliament')
+        ->assertCanSeeTableRecords([$inside, $outside])
+        ->assertCanNotSeeTableRecords([$other])
+        ->assertSee('b/c · image/jpeg')
+        ->searchTable('')
         ->assertCanSeeTableRecords([$inside])
-        ->assertCanNotSeeTableRecords([$outside]);
+        ->assertCanNotSeeTableRecords([$outside, $other]);
+});
+
+it('shows folders in the table before the media', function () {
+    storedMedia('a', 'one');
+    storedMedia('b', 'two');
+    $root = storedMedia('', 'three');
+
+    $records = Livewire::test(MediaLibrary::class)
+        ->assertCanSeeTableRecords([$root])
+        ->assertSee('1 file')
+        ->instance()->getTableRecords();
+
+    expect($records->keys()->all())->toBe(['folder:a', 'folder:b', $root->getKey()])
+        ->and($records->first())->toMatchArray(['path' => 'a', 'name' => 'a', 'count' => 1]);
+});
+
+it('hides folders while searching', function () {
+    storedMedia('a', 'one');
+    createStoredWithTitle('', 'two', 'Match');
+
+    $records = Livewire::test(MediaLibrary::class)->searchTable('Match')->instance()->getTableRecords();
+
+    expect($records->keys()->all())->toHaveCount(1)
+        ->and($records->first())->toBeInstanceOf(TestMedia::class);
+});
+
+it('paginates folders and media as one list', function () {
+    storedMedia('a', 'one');
+    storedMedia('b', 'two');
+    $first = storedMedia('', 'three');
+    $second = storedMedia('', 'four');
+
+    $component = Livewire::test(MediaLibrary::class)->set('tableRecordsPerPage', 3);
+
+    expect($component->instance()->getTableRecords()->keys()->all())->toHaveCount(3)
+        ->and($component->instance()->getTableRecords()->total())->toBe(4);
+
+    $component->call('gotoPage', 2, 'tableRecordsPerPage');
+});
+
+it('opens a folder from its row action', function () {
+    storedMedia('a/b', 'one');
+
+    Livewire::test(MediaLibrary::class)
+        ->callAction(TestAction::make('openFolder')->table('folder:a'))
+        ->assertSet('directory', 'a');
+});
+
+it('does not allow folders to be selected or acted on', function () {
+    storedMedia('a', 'one');
+
+    Livewire::test(MediaLibrary::class)
+        ->assertTableActionHidden('edit', 'folder:a')
+        ->assertTableActionHidden('move', 'folder:a')
+        ->assertTableActionHidden('delete', 'folder:a')
+        ->assertTableActionVisible('openFolder', 'folder:a');
 });
 
 function createStoredWithTitle(string $directory, string $filename, string $title): TestMedia
@@ -183,7 +244,12 @@ it('offers existing directories and a typed new path when moving', function () {
 
 it('refuses to delete media attached to content', function () {
     $media = storedMedia('a', 'one');
-    attach($media);
+    attach($media, 'App\\Models\\Article', 3);
+
+    Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
+        ->mountAction(TestAction::make('delete')->table($media))
+        ->assertMountedActionModalSee('1x Article')
+        ->assertMountedActionModalDontSee('App\\Models\\Article');
 
     Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
         ->callAction(TestAction::make('delete')->table($media), ['detach' => false]);
@@ -236,7 +302,7 @@ it('reads folders through the contract so another implementation can replace it'
             return collect([['path' => 'virtual', 'name' => 'Virtual', 'count' => 7]]);
         }
 
-        public function media(string $model, string $disk, string $path): Builder
+        public function media(string $model, string $disk, ?string $path = null): Builder
         {
             return $model::query()->where('filename', 'fake-only');
         }

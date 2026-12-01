@@ -18,7 +18,10 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Support\ArrayRecord;
+use Filament\Support\Enums\IconSize;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
@@ -26,7 +29,7 @@ use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
@@ -71,17 +74,6 @@ class MediaLibrary extends Page implements HasTable
     }
 
     /**
-     * @return Collection<int, array{path: string, name: string, count: int}>
-     */
-    #[Computed]
-    public function folders(): Collection
-    {
-        $plugin = FilamentMediablePlugin::get();
-
-        return app(BrowsesDirectories::class)->folders($plugin->getModel(), $plugin->getDisk(), $this->getCurrentDirectory());
-    }
-
-    /**
      * @return list<array{name: string, path: string}>
      */
     #[Computed]
@@ -90,7 +82,7 @@ class MediaLibrary extends Page implements HasTable
         $crumbs = [];
         $path = '';
 
-        foreach (array_filter(explode('/', $this->getCurrentDirectory()), 'strlen') as $segment) {
+        foreach (array_filter(explode('/', $this->getCurrentDirectory()), fn (string $segment): bool => $segment !== '') as $segment) {
             $path = ltrim($path.'/'.$segment, '/');
             $crumbs[] = ['name' => $segment, 'path' => $path];
         }
@@ -118,35 +110,99 @@ class MediaLibrary extends Page implements HasTable
         $plugin = FilamentMediablePlugin::get();
 
         return $table
-            ->query(fn (): Builder => app(BrowsesDirectories::class)
-                ->media($plugin->getModel(), $plugin->getDisk(), $this->getCurrentDirectory())
-                ->with($plugin->getEagerLoad())
-                ->latest())
+            ->records(fn (?string $search, int|string $page, int|string $recordsPerPage): LengthAwarePaginator => $this->libraryRecords($search, (int) $page, (int) $recordsPerPage))
             ->columns([
                 Stack::make([
                     ImageColumn::make('preview')
-                        ->state(fn (Media $record): ?string => $record->aggregate_type === Media::TYPE_IMAGE ? $plugin->getPreviewUrl($record) : null)
+                        ->state(fn (Media|array $record): ?string => $record instanceof Media && $record->aggregate_type === Media::TYPE_IMAGE ? $plugin->getPreviewUrl($record) : null)
+                        ->imageWidth('100%')
                         ->imageHeight('10rem')
-                        ->extraImgAttributes(['loading' => 'lazy']),
+                        ->extraImgAttributes(['loading' => 'lazy', 'style' => 'object-fit: contain; max-width: 100%;']),
+                    IconColumn::make('folder')
+                        ->state(fn (Media|array $record): ?bool => is_array($record) ? true : null)
+                        ->icon(fn (?bool $state): ?Heroicon => $state ? Heroicon::OutlinedFolder : null)
+                        ->size(IconSize::ExtraLarge)
+                        ->color('gray'),
                     TextColumn::make($plugin->getSearchField())
                         ->weight('medium')
-                        ->state(fn (Media $record): ?string => $record->{$plugin->getSearchField()} ?: $record->basename)
-                        ->searchable(query: fn (Builder $query, string $search): Builder => $this->applySearch($query, $search)),
-                    TextColumn::make('mime_type')
+                        ->state(fn (Media|array $record): ?string => is_array($record) ? $record['name'] : ($record->{$plugin->getSearchField()} ?: $record->basename))
+                        ->searchable(),
+                    TextColumn::make('details')
                         ->color('gray')
-                        ->size('xs'),
+                        ->size('xs')
+                        ->state(fn (Media|array $record): string => $this->describeRecord($record)),
                 ])->space(2),
             ])
+            ->recordAction(fn (Media|array $record): ?string => is_array($record) ? 'openFolder' : null)
+            ->checkIfRecordIsSelectableUsing(fn (Media|array $record): bool => $record instanceof Media)
             ->contentGrid(['md' => 3, 'xl' => 4])
             ->paginationPageOptions([12, 24, 48])
             ->defaultPaginationPageOption(config('filament-mediable.per_page'))
-            ->searchPlaceholder('Search by title')
+            ->searchPlaceholder('Search all media by title')
             ->headerActions([$this->newFolderAction(), $this->uploadAction()])
-            ->recordActions([$this->editAction(), $this->moveAction(), $this->deleteAction()])
+            ->recordActions([$this->openFolderAction(), $this->editAction(), $this->moveAction(), $this->deleteAction()])
             ->toolbarActions([BulkActionGroup::make([$this->bulkMoveAction(), $this->bulkDeleteAction()])])
             ->emptyStateHeading('No media found');
     }
 
+    /**
+     * @return LengthAwarePaginator<int, Media|array{__key: string, path: string, name: string, count: int}>
+     */
+    protected function libraryRecords(?string $search, int $page, int $perPage): LengthAwarePaginator
+    {
+        $plugin = FilamentMediablePlugin::get();
+        $browser = app(BrowsesDirectories::class);
+        $isSearching = filled($search);
+
+        $folders = $isSearching ? collect() : $browser->folders($plugin->getModel(), $plugin->getDisk(), $this->getCurrentDirectory());
+        $query = $browser->media($plugin->getModel(), $plugin->getDisk(), $isSearching ? null : $this->getCurrentDirectory())
+            ->with($plugin->getEagerLoad())
+            ->latest();
+
+        if ($isSearching) {
+            $this->applySearch($query, $search);
+        }
+
+        $offset = ($page - 1) * $perPage;
+        $rows = $folders->slice($offset, $perPage)->map(fn (array $folder): array => [ArrayRecord::getKeyName() => 'folder:'.$folder['path']] + $folder);
+        $remaining = $perPage - $rows->count();
+        $media = $remaining > 0 ? (clone $query)->offset(max(0, $offset - $folders->count()))->limit($remaining)->get() : collect();
+
+        return new LengthAwarePaginator($rows->values()->concat($media), $folders->count() + $query->count(), $perPage, $page);
+    }
+
+    /**
+     * @param  Media|array<string, mixed>  $record
+     */
+    protected function describeRecord(Media|array $record): string
+    {
+        if (is_array($record)) {
+            $count = (int) $record['count'];
+
+            return number_format($count).' '.str('file')->plural($count);
+        }
+
+        if (filled($this->getTableSearch())) {
+            return ($record->directory === '' ? '/' : $record->directory).' · '.$record->mime_type;
+        }
+
+        return $record->mime_type;
+    }
+
+    protected function openFolderAction(): Action
+    {
+        return Action::make('openFolder')
+            ->label('Open')
+            ->icon(Heroicon::OutlinedFolderOpen)
+            ->iconButton()
+            ->visible(fn (Media|array $record): bool => is_array($record))
+            ->action(fn (array $record) => $this->openDirectory($record['path']));
+    }
+
+    /**
+     * @param  Builder<Media>  $query
+     * @return Builder<Media>
+     */
     protected function applySearch(Builder $query, string $search): Builder
     {
         $field = FilamentMediablePlugin::get()->getSearchField();
@@ -265,6 +321,8 @@ class MediaLibrary extends Page implements HasTable
     protected function moveAction(): Action
     {
         return Action::make('move')
+            ->iconButton()
+            ->visible(fn (Media|array $record): bool => $record instanceof Media)
             ->icon(Heroicon::OutlinedFolderArrowDown)
             ->modalHeading('Move media')
             ->schema($this->moveSchema())
@@ -278,7 +336,7 @@ class MediaLibrary extends Page implements HasTable
             ->icon(Heroicon::OutlinedFolderArrowDown)
             ->modalHeading('Move media')
             ->schema($this->moveSchema())
-            ->action(fn (EloquentCollection $records, array $data) => $this->moveRecords($records, $data['directory']))
+            ->action(fn (Collection $records, array $data) => $this->moveRecords($records, $data['directory']))
             ->deselectRecordsAfterCompletion();
     }
 
@@ -294,7 +352,10 @@ class MediaLibrary extends Page implements HasTable
         ];
     }
 
-    protected function deleteRecords(EloquentCollection $records, bool $detach): void
+    /**
+     * @param  Collection<array-key, Media>  $records
+     */
+    protected function deleteRecords(Collection $records, bool $detach): void
     {
         $result = app(DeleteMedia::class)($records, $detach);
 
@@ -307,19 +368,21 @@ class MediaLibrary extends Page implements HasTable
     protected function deleteAction(): Action
     {
         return Action::make('delete')
+            ->iconButton()
+            ->visible(fn (Media|array $record): bool => $record instanceof Media)
             ->icon(Heroicon::OutlinedTrash)
             ->color('danger')
             ->requiresConfirmation()
             ->modalHeading('Delete media')
             ->modalDescription(function (Media $record): string {
-                $attachments = app(DeleteMedia::class)->attachments($record->newCollection([$record]));
+                $attachments = app(DeleteMedia::class)->attachments(collect([$record]));
 
                 return $attachments === []
                     ? 'This permanently deletes the file and its variants.'
-                    : 'Attached to: '.collect($attachments)->map(fn (int $count, string $type): string => "{$count} x {$type}")->implode(', ').'.';
+                    : 'Attached to: '.collect($attachments)->map(fn (int $count, string $type): string => "{$count}x ".class_basename($type))->implode(', ').'.';
             })
             ->schema($this->deleteSchema())
-            ->action(fn (Media $record, array $data) => $this->deleteRecords($record->newCollection([$record]), (bool) ($data['detach'] ?? false)));
+            ->action(fn (Media $record, array $data) => $this->deleteRecords(collect([$record]), (bool) ($data['detach'] ?? false)));
     }
 
     protected function bulkDeleteAction(): BulkAction
@@ -332,19 +395,21 @@ class MediaLibrary extends Page implements HasTable
             ->modalHeading('Delete media')
             ->modalDescription('This permanently deletes the files and their variants.')
             ->schema($this->deleteSchema())
-            ->action(fn (EloquentCollection $records, array $data) => $this->deleteRecords($records, (bool) ($data['detach'] ?? false)))
+            ->action(fn (Collection $records, array $data) => $this->deleteRecords($records, (bool) ($data['detach'] ?? false)))
             ->deselectRecordsAfterCompletion();
     }
 
     protected function editAction(): EditAction
     {
         return EditAction::make()
+            ->iconButton()
+            ->visible(fn (Media|array $record): bool => $record instanceof Media)
             ->slideOver()
             ->modalHeading('Edit media')
             ->fillForm(fn (Media $record): array => $this->isTranslatable($record)
                 ? $record->getTranslationsArray()
                 : $record->only(array_keys(FilamentMediablePlugin::get()->getMetadataFields())))
-            ->schema(fn (Media $record): array => $this->isTranslatable($record)
+            ->schema(fn (Media|array $record): array => $this->isTranslatable($record)
                 ? [Tabs::make('locales')->tabs($this->localeTabs())]
                 : $this->metadataInputs())
             ->using(function (Media $record, array $data): Media {
@@ -372,13 +437,13 @@ class MediaLibrary extends Page implements HasTable
         return array_map(fn (mixed $value): mixed => filled($value) ? $value : null, $values);
     }
 
-    protected function isTranslatable(Media $record): bool
+    protected function isTranslatable(Media|array $record): bool
     {
         return $record instanceof TranslatableContract;
     }
 
     /**
-     * @return list<Tab>
+     * @return array<int, Tab>
      */
     protected function localeTabs(): array
     {
@@ -386,11 +451,12 @@ class MediaLibrary extends Page implements HasTable
             ->map(fn (string $locale): Tab => Tab::make($locale)
                 ->label(strtoupper($locale))
                 ->schema($this->metadataInputs($locale)))
+            ->values()
             ->all();
     }
 
     /**
-     * @return list<TextInput|Textarea>
+     * @return array<int, TextInput|Textarea>
      */
     protected function metadataInputs(?string $locale = null): array
     {
