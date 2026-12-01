@@ -3,9 +3,14 @@
 namespace Plank\FilamentMediable\Pages;
 
 use Astrotomic\Translatable\Contracts\Translatable as TranslatableContract;
+use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
+use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -21,8 +26,16 @@ use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Collection;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Url;
+use Plank\FilamentMediable\Actions\DeleteMedia;
+use Plank\FilamentMediable\Contracts\BrowsesDirectories;
 use Plank\FilamentMediable\Contracts\UploadsMedia;
 use Plank\FilamentMediable\FilamentMediablePlugin;
+use Plank\Mediable\Exceptions\MediaMoveException;
+use Plank\Mediable\Helpers\File;
 use Plank\Mediable\Media;
 use UnitEnum;
 
@@ -35,6 +48,55 @@ class MediaLibrary extends Page implements HasTable
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedPhoto;
 
     protected string $view = 'filament-mediable::pages.media-library';
+
+    #[Url(as: 'directory')]
+    public string $directory = '';
+
+    public function mount(): void
+    {
+        if ($this->directory === '') {
+            $this->directory = FilamentMediablePlugin::get()->getDirectory();
+        }
+    }
+
+    public function getCurrentDirectory(): string
+    {
+        return File::sanitizePath($this->directory);
+    }
+
+    public function openDirectory(string $path): void
+    {
+        $this->directory = File::sanitizePath($path);
+        $this->resetPage();
+    }
+
+    /**
+     * @return Collection<int, array{path: string, name: string, count: int}>
+     */
+    #[Computed]
+    public function folders(): Collection
+    {
+        $plugin = FilamentMediablePlugin::get();
+
+        return app(BrowsesDirectories::class)->folders($plugin->getModel(), $plugin->getDisk(), $this->getCurrentDirectory());
+    }
+
+    /**
+     * @return list<array{name: string, path: string}>
+     */
+    #[Computed]
+    public function breadcrumbs(): array
+    {
+        $crumbs = [];
+        $path = '';
+
+        foreach (array_filter(explode('/', $this->getCurrentDirectory()), 'strlen') as $segment) {
+            $path = ltrim($path.'/'.$segment, '/');
+            $crumbs[] = ['name' => $segment, 'path' => $path];
+        }
+
+        return $crumbs;
+    }
 
     public static function getNavigationLabel(): string
     {
@@ -56,14 +118,14 @@ class MediaLibrary extends Page implements HasTable
         $plugin = FilamentMediablePlugin::get();
 
         return $table
-            ->query(fn (): Builder => $plugin->getModel()::query()
-                ->whereIsOriginal()
-                ->where('disk', $plugin->getDisk())
+            ->query(fn (): Builder => app(BrowsesDirectories::class)
+                ->media($plugin->getModel(), $plugin->getDisk(), $this->getCurrentDirectory())
+                ->with($plugin->getEagerLoad())
                 ->latest())
             ->columns([
                 Stack::make([
                     ImageColumn::make('preview')
-                        ->state(fn (Media $record): ?string => $record->aggregate_type === Media::TYPE_IMAGE ? $record->getUrl() : null)
+                        ->state(fn (Media $record): ?string => $record->aggregate_type === Media::TYPE_IMAGE ? $plugin->getPreviewUrl($record) : null)
                         ->imageHeight('10rem')
                         ->extraImgAttributes(['loading' => 'lazy']),
                     TextColumn::make($plugin->getSearchField())
@@ -79,8 +141,9 @@ class MediaLibrary extends Page implements HasTable
             ->paginationPageOptions([12, 24, 48])
             ->defaultPaginationPageOption(config('filament-mediable.per_page'))
             ->searchPlaceholder('Search by title')
-            ->headerActions([$this->uploadAction()])
-            ->recordActions([$this->editAction()])
+            ->headerActions([$this->newFolderAction(), $this->uploadAction()])
+            ->recordActions([$this->editAction(), $this->moveAction(), $this->deleteAction()])
+            ->toolbarActions([BulkActionGroup::make([$this->bulkMoveAction(), $this->bulkDeleteAction()])])
             ->emptyStateHeading('No media found');
     }
 
@@ -115,11 +178,162 @@ class MediaLibrary extends Page implements HasTable
                 $upload = app(UploadsMedia::class);
 
                 foreach ($data['files'] as $file) {
-                    $upload($file, $plugin->getDirectory(), $plugin->getDisk());
+                    $upload($file, $this->getCurrentDirectory(), $plugin->getDisk());
                 }
 
                 Notification::make()->title('Media uploaded')->success()->send();
             });
+    }
+
+    protected function newFolderAction(): Action
+    {
+        return Action::make('newFolder')
+            ->label('New folder')
+            ->icon(Heroicon::OutlinedFolderPlus)
+            ->color('gray')
+            ->modalHeading('New folder')
+            ->modalDescription('The folder is created once a file is uploaded into it.')
+            ->modalSubmitActionLabel('Open folder')
+            ->schema([
+                TextInput::make('name')
+                    ->label('Folder name')
+                    ->required()
+                    ->rule(fn (): Closure => fn (string $attribute, mixed $value, Closure $fail) => File::sanitizePath((string) $value) === '' ? $fail('The folder name is not valid.') : null),
+            ])
+            ->action(fn (array $data) => $this->openDirectory($this->getCurrentDirectory().'/'.$data['name']));
+    }
+
+    /**
+     * @return list<Select>
+     */
+    protected function moveSchema(): array
+    {
+        return [
+            Select::make('directory')
+                ->label('Destination folder')
+                ->helperText('Pick a folder, or type a new path to create it.')
+                ->searchable()
+                ->required()
+                ->options(fn (): array => $this->directoryOptions())
+                ->getSearchResultsUsing(fn (string $search): array => $this->directoryOptions($search))
+                ->getOptionLabelUsing(fn (string $value): string => $value === '/' ? '/ (root)' : $value),
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function directoryOptions(?string $search = null): array
+    {
+        $plugin = FilamentMediablePlugin::get();
+        $directories = app(BrowsesDirectories::class)->directories($plugin->getModel(), $plugin->getDisk(), $search);
+        $options = array_combine($directories, $directories);
+
+        if (blank($search)) {
+            return ['/' => '/ (root)'] + $options;
+        }
+
+        $typed = File::sanitizePath($search);
+
+        return $typed !== '' && ! isset($options[$typed]) ? [$typed => "New folder: {$typed}"] + $options : $options;
+    }
+
+    /**
+     * @param  iterable<Media>  $records
+     */
+    protected function moveRecords(iterable $records, string $path): void
+    {
+        $directories = app(BrowsesDirectories::class);
+        $moved = 0;
+        $failed = 0;
+
+        foreach ($records as $record) {
+            try {
+                $directories->move($record, $path);
+                $moved++;
+            } catch (MediaMoveException) {
+                $failed++;
+            }
+        }
+
+        Notification::make()
+            ->title($failed ? "Moved {$moved}, {$failed} failed because a file already exists there" : "Moved {$moved} to ".($path === '' || $path === '/' ? 'the root' : File::sanitizePath($path)))
+            ->color($failed ? 'warning' : 'success')
+            ->send();
+    }
+
+    protected function moveAction(): Action
+    {
+        return Action::make('move')
+            ->icon(Heroicon::OutlinedFolderArrowDown)
+            ->modalHeading('Move media')
+            ->schema($this->moveSchema())
+            ->action(fn (Media $record, array $data) => $this->moveRecords([$record], $data['directory']));
+    }
+
+    protected function bulkMoveAction(): BulkAction
+    {
+        return BulkAction::make('bulkMove')
+            ->label('Move')
+            ->icon(Heroicon::OutlinedFolderArrowDown)
+            ->modalHeading('Move media')
+            ->schema($this->moveSchema())
+            ->action(fn (EloquentCollection $records, array $data) => $this->moveRecords($records, $data['directory']))
+            ->deselectRecordsAfterCompletion();
+    }
+
+    /**
+     * @return list<Checkbox>
+     */
+    protected function deleteSchema(): array
+    {
+        return [
+            Checkbox::make('detach')
+                ->label('Detach from content and delete')
+                ->helperText('Media still attached to content is kept unless this is checked.'),
+        ];
+    }
+
+    protected function deleteRecords(EloquentCollection $records, bool $detach): void
+    {
+        $result = app(DeleteMedia::class)($records, $detach);
+
+        Notification::make()
+            ->title($result['skipped'] ? "Deleted {$result['deleted']}, kept {$result['skipped']} still attached to content" : "Deleted {$result['deleted']}")
+            ->color($result['skipped'] ? 'warning' : 'success')
+            ->send();
+    }
+
+    protected function deleteAction(): Action
+    {
+        return Action::make('delete')
+            ->icon(Heroicon::OutlinedTrash)
+            ->color('danger')
+            ->requiresConfirmation()
+            ->modalHeading('Delete media')
+            ->modalDescription(function (Media $record): string {
+                $attachments = app(DeleteMedia::class)->attachments($record->newCollection([$record]));
+
+                return $attachments === []
+                    ? 'This permanently deletes the file and its variants.'
+                    : 'Attached to: '.collect($attachments)->map(fn (int $count, string $type): string => "{$count} x {$type}")->implode(', ').'.';
+            })
+            ->schema($this->deleteSchema())
+            ->action(fn (Media $record, array $data) => $this->deleteRecords($record->newCollection([$record]), (bool) ($data['detach'] ?? false)));
+    }
+
+    protected function bulkDeleteAction(): BulkAction
+    {
+        return BulkAction::make('bulkDelete')
+            ->label('Delete')
+            ->icon(Heroicon::OutlinedTrash)
+            ->color('danger')
+            ->requiresConfirmation()
+            ->modalHeading('Delete media')
+            ->modalDescription('This permanently deletes the files and their variants.')
+            ->schema($this->deleteSchema())
+            ->action(fn (EloquentCollection $records, array $data) => $this->deleteRecords($records, (bool) ($data['detach'] ?? false)))
+            ->deselectRecordsAfterCompletion();
     }
 
     protected function editAction(): EditAction
