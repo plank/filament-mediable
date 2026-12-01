@@ -437,6 +437,9 @@ class MediaLibrary extends Page implements HasTable
         return array_map(fn (mixed $value): mixed => filled($value) ? $value : null, $values);
     }
 
+    /**
+     * @param  Media|array<string, mixed>  $record
+     */
     protected function isTranslatable(Media|array $record): bool
     {
         return $record instanceof TranslatableContract;
