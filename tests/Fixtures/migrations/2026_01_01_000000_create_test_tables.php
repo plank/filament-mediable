@@ -17,6 +17,8 @@ return new class extends Migration
             $table->string('mime_type', 128);
             $table->string('aggregate_type', 32);
             $table->unsignedInteger('size');
+            $table->string('title')->nullable();
+            $table->text('caption')->nullable();
             $table->string('variant_name')->nullable();
             $table->foreignId('original_media_id')->nullable();
             $table->timestamps();
