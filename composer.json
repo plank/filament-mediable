@@ -1,0 +1,29 @@
+{
+    "name": "plank/filament-mediable",
+    "description": "Filament plugin that adds a media library on top of plank/laravel-mediable.",
+    "keywords": [
+        "plank",
+        "laravel",
+        "filament",
+        "mediable",
+        "media"
+    ],
+    "homepage": "https://github.com/plank/filament-mediable",
+    "license": "MIT",
+    "type": "library",
+    "require": {
+        "php": "^8.3",
+        "filament/filament": "^5.0",
+        "plank/laravel-mediable": "^7.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Plank\\FilamentMediable\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
