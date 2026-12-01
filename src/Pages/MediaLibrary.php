@@ -71,6 +71,7 @@ class MediaLibrary extends Page implements HasTable
     {
         $this->directory = File::sanitizePath($path);
         $this->resetPage();
+        $this->flushCachedTableRecords();
     }
 
     /**
@@ -133,7 +134,7 @@ class MediaLibrary extends Page implements HasTable
                         ->state(fn (Media|array $record): string => $this->describeRecord($record)),
                 ])->space(2),
             ])
-            ->recordAction(fn (Media|array $record): ?string => is_array($record) ? 'openFolder' : null)
+            ->recordAction(fn (Media|array $record): string => is_array($record) ? 'openFolder' : 'edit')
             ->checkIfRecordIsSelectableUsing(fn (Media|array $record): bool => $record instanceof Media)
             ->contentGrid(['md' => 3, 'xl' => 4])
             ->paginationPageOptions([12, 24, 48])
@@ -194,7 +195,7 @@ class MediaLibrary extends Page implements HasTable
         return Action::make('openFolder')
             ->label('Open')
             ->icon(Heroicon::OutlinedFolderOpen)
-            ->iconButton()
+            ->extraAttributes(['style' => 'display: none;'])
             ->visible(fn (Media|array $record): bool => is_array($record))
             ->action(fn (array $record) => $this->openDirectory($record['path']));
     }
@@ -236,6 +237,8 @@ class MediaLibrary extends Page implements HasTable
                 foreach ($data['files'] as $file) {
                     $upload($file, $this->getCurrentDirectory(), $plugin->getDisk());
                 }
+
+                $this->flushCachedTableRecords();
 
                 Notification::make()->title('Media uploaded')->success()->send();
             });
@@ -312,6 +315,8 @@ class MediaLibrary extends Page implements HasTable
             }
         }
 
+        $this->flushCachedTableRecords();
+
         Notification::make()
             ->title($failed ? "Moved {$moved}, {$failed} failed because a file already exists there" : "Moved {$moved} to ".($path === '' || $path === '/' ? 'the root' : File::sanitizePath($path)))
             ->color($failed ? 'warning' : 'success')
@@ -359,6 +364,8 @@ class MediaLibrary extends Page implements HasTable
     {
         $result = app(DeleteMedia::class)($records, $detach);
 
+        $this->flushCachedTableRecords();
+
         Notification::make()
             ->title($result['skipped'] ? "Deleted {$result['deleted']}, kept {$result['skipped']} still attached to content" : "Deleted {$result['deleted']}")
             ->color($result['skipped'] ? 'warning' : 'success')
@@ -402,7 +409,7 @@ class MediaLibrary extends Page implements HasTable
     protected function editAction(): EditAction
     {
         return EditAction::make()
-            ->iconButton()
+            ->extraAttributes(['style' => 'display: none;'])
             ->visible(fn (Media|array $record): bool => $record instanceof Media)
             ->slideOver()
             ->modalHeading('Edit media')
