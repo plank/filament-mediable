@@ -18,11 +18,11 @@ interface BrowsesDirectories
      * @param  class-string<Media>  $model
      * @return Builder<Media>
      */
-    public function media(string $model, string $disk, string $path): Builder;
+    public function media(string $model, string $disk, ?string $path = null): Builder;
 
     /**
      * @param  class-string<Media>  $model
-     * @return list<string>
+     * @return array<int, string>
      */
     public function directories(string $model, string $disk, ?string $search = null, int $limit = 50): array;
 

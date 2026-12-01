@@ -37,12 +37,12 @@ class RealDirectories implements BrowsesDirectories
             ->values();
     }
 
-    public function media(string $model, string $disk, string $path): Builder
+    public function media(string $model, string $disk, ?string $path = null): Builder
     {
         return $model::query()
             ->whereIsOriginal()
             ->where('disk', $disk)
-            ->where('directory', $path);
+            ->when($path !== null, fn (Builder $query) => $query->where('directory', $path));
     }
 
     public function directories(string $model, string $disk, ?string $search = null, int $limit = 50): array
@@ -56,6 +56,8 @@ class RealDirectories implements BrowsesDirectories
             ->orderBy('directory')
             ->limit($limit)
             ->pluck('directory')
+            ->map(fn (mixed $directory): string => (string) $directory)
+            ->values()
             ->all();
     }
 
@@ -65,7 +67,7 @@ class RealDirectories implements BrowsesDirectories
 
         $media->move($path);
 
-        foreach ($media->variants()->get() as $variant) {
+        foreach ($media->getAllVariants() as $variant) {
             $variant->move($path);
         }
     }
