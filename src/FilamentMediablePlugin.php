@@ -2,6 +2,7 @@
 
 namespace Plank\FilamentMediable;
 
+use Closure;
 use Filament\Contracts\Plugin;
 use Filament\Panel;
 use Plank\FilamentMediable\Pages\MediaLibrary;
@@ -36,6 +37,13 @@ class FilamentMediablePlugin implements Plugin
     protected ?string $searchField = null;
 
     protected ?string $navigationGroup = null;
+
+    protected ?Closure $previewUsing = null;
+
+    /**
+     * @var list<string>
+     */
+    protected array $eagerLoad = [];
 
     public static function make(): static
     {
@@ -126,6 +134,39 @@ class FilamentMediablePlugin implements Plugin
         $this->navigationGroup = $group;
 
         return $this;
+    }
+
+    /**
+     * @param  Closure(Media): ?string  $callback
+     */
+    public function previewUsing(Closure $callback): static
+    {
+        $this->previewUsing = $callback;
+
+        return $this;
+    }
+
+    /**
+     * @param  list<string>  $relations
+     */
+    public function eagerLoad(array $relations): static
+    {
+        $this->eagerLoad = $relations;
+
+        return $this;
+    }
+
+    public function getPreviewUrl(Media $media): ?string
+    {
+        return $this->previewUsing ? ($this->previewUsing)($media) : $media->getUrl();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getEagerLoad(): array
+    {
+        return $this->eagerLoad;
     }
 
     /**
