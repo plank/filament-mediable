@@ -345,3 +345,70 @@ it('previews with the original url by default', function () {
 
     expect(FilamentMediablePlugin::get()->getPreviewUrl($media))->toBe($media->getUrl());
 });
+
+function listedKeys($component): array
+{
+    return $component->instance()->getTableRecords()->keys()->all();
+}
+
+it('lists the records of the folder after opening it', function () {
+    $root = storedMedia('', 'root');
+    $inside = storedMedia('a', 'inside');
+
+    $component = Livewire::test(MediaLibrary::class);
+
+    expect(listedKeys($component))->toBe(['folder:a', $root->getKey()]);
+
+    $component->callAction(TestAction::make('openFolder')->table('folder:a'));
+
+    expect(listedKeys($component))->toBe([$inside->getKey()]);
+
+    $component->call('openDirectory', '');
+
+    expect(listedKeys($component))->toBe(['folder:a', $root->getKey()]);
+});
+
+it('removes a deleted record from the listed records', function () {
+    $keep = storedMedia('a', 'keep');
+    $gone = storedMedia('a', 'gone');
+
+    $component = Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class);
+
+    expect(listedKeys($component))->toContain($gone->getKey());
+
+    $component->callAction(TestAction::make('delete')->table($gone));
+
+    expect(listedKeys($component))->toBe([$keep->getKey()]);
+});
+
+it('removes bulk deleted records from the listed records', function () {
+    $keep = storedMedia('a', 'keep');
+    $first = storedMedia('a', 'one');
+    $second = storedMedia('a', 'two');
+
+    $component = Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
+        ->selectTableRecords([$first->getKey(), $second->getKey()])
+        ->callAction(TestAction::make('bulkDelete')->table()->bulk(), []);
+
+    expect(listedKeys($component))->toBe([$keep->getKey()]);
+});
+
+it('removes moved records from the listed records', function () {
+    $keep = storedMedia('a', 'keep');
+    $moved = storedMedia('a', 'moved');
+
+    $component = Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
+        ->callAction(TestAction::make('move')->table($moved), ['directory' => 'b']);
+
+    expect(listedKeys($component))->toBe([$keep->getKey()]);
+});
+
+it('uses edit for media and open for folders as the click action', function () {
+    $media = storedMedia('', 'one');
+    storedMedia('a', 'two');
+
+    $table = Livewire::test(MediaLibrary::class)->instance()->getTable();
+
+    expect($table->getRecordAction($media))->toBe('edit')
+        ->and($table->getRecordAction(['path' => 'a']))->toBe('openFolder');
+});
