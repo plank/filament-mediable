@@ -28,6 +28,11 @@ class FilamentMediablePlugin implements Plugin
      */
     protected ?array $locales = null;
 
+    /**
+     * @var list<string>|null
+     */
+    protected ?array $requiredFields = null;
+
     protected ?string $searchField = null;
 
     protected ?string $navigationGroup = null;
@@ -99,6 +104,16 @@ class FilamentMediablePlugin implements Plugin
         return $this;
     }
 
+    /**
+     * @param  list<string>  $fields
+     */
+    public function requiredFields(array $fields): static
+    {
+        $this->requiredFields = $fields;
+
+        return $this;
+    }
+
     public function searchField(string $field): static
     {
         $this->searchField = $field;
@@ -145,6 +160,14 @@ class FilamentMediablePlugin implements Plugin
     public function getLocales(): array
     {
         return $this->locales ?? config('filament-mediable.locales') ?? config('translatable.locales', [app()->getLocale()]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getRequiredFields(): array
+    {
+        return $this->requiredFields ?? config('filament-mediable.required_fields');
     }
 
     public function getSearchField(): string

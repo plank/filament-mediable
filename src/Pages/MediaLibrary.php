@@ -12,6 +12,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\Layout\Stack;
@@ -133,11 +134,28 @@ class MediaLibrary extends Page implements HasTable
                 ? [Tabs::make('locales')->tabs($this->localeTabs())]
                 : $this->metadataInputs())
             ->using(function (Media $record, array $data): Media {
-                $record->fill($this->isTranslatable($record) ? array_filter($data, fn (array $values): bool => filled(array_filter($values))) : $data);
-                $record->save();
+                if (! $this->isTranslatable($record)) {
+                    return tap($record)->update($this->nullBlanks($data));
+                }
 
-                return $record;
+                foreach ($data as $locale => $values) {
+                    if (blank(array_filter($values))) {
+                        $record->deleteTranslations($locale);
+                        unset($data[$locale]);
+                    }
+                }
+
+                return tap($record)->update(array_map($this->nullBlanks(...), $data));
             });
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    protected function nullBlanks(array $values): array
+    {
+        return array_map(fn (mixed $value): mixed => filled($value) ? $value : null, $values);
     }
 
     protected function isTranslatable(Media $record): bool
@@ -162,14 +180,18 @@ class MediaLibrary extends Page implements HasTable
      */
     protected function metadataInputs(?string $locale = null): array
     {
-        $fields = FilamentMediablePlugin::get()->getMetadataFields();
-        $first = array_key_first($fields);
+        $plugin = FilamentMediablePlugin::get();
 
-        return collect($fields)
-            ->map(function (string $type, string $field) use ($locale, $first): TextInput|Textarea {
-                $input = $type === 'textarea' ? Textarea::make($locale ? "{$locale}.{$field}" : $field) : TextInput::make($locale ? "{$locale}.{$field}" : $field);
+        return collect($plugin->getMetadataFields())
+            ->map(function (string $type, string $field) use ($locale, $plugin): TextInput|Textarea {
+                $input = ($type === 'textarea' ? Textarea::class : TextInput::class)::make($locale ? "{$locale}.{$field}" : $field);
+                $isRequired = in_array($field, $plugin->getRequiredFields(), true);
 
-                return $input->label(str($field)->headline()->toString())->required($locale === null && $field === $first);
+                return $input
+                    ->label(str($field)->headline()->toString())
+                    ->required($locale && $isRequired
+                        ? fn (Get $get): bool => filled(array_filter($get($locale) ?? []))
+                        : $isRequired);
             })
             ->values()
             ->all();

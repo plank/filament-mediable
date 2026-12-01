@@ -13,6 +13,8 @@ return [
         'title' => 'text',
     ],
 
+    'required_fields' => ['title'],
+
     'locales' => null,
 
     'search_field' => 'title',
