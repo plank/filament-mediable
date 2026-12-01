@@ -137,7 +137,9 @@ class FilamentMediablePlugin implements Plugin
     }
 
     /**
-     * @param  Closure(Media): ?string  $callback
+     * @template TMedia of Media
+     *
+     * @param  Closure(TMedia): ?string  $callback
      */
     public function previewUsing(Closure $callback): static
     {
