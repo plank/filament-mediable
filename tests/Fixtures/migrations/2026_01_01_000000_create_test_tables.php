@@ -24,6 +24,12 @@ return new class extends Migration
             $table->timestamps();
         });
 
+        Schema::create('posts', function (Blueprint $table) {
+            $table->id();
+            $table->string('title')->nullable();
+            $table->timestamps();
+        });
+
         Schema::create('mediables', function (Blueprint $table) {
             $table->foreignId('media_id');
             $table->morphs('mediable');
