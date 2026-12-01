@@ -4,7 +4,9 @@ namespace Plank\FilamentMediable;
 
 use Illuminate\Support\ServiceProvider;
 use Plank\FilamentMediable\Actions\UploadWithMediaUploader;
+use Plank\FilamentMediable\Contracts\BrowsesDirectories;
 use Plank\FilamentMediable\Contracts\UploadsMedia;
+use Plank\FilamentMediable\Support\RealDirectories;
 
 class FilamentMediableServiceProvider extends ServiceProvider
 {
@@ -13,6 +15,7 @@ class FilamentMediableServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(dirname(__DIR__).'/config/filament-mediable.php', 'filament-mediable');
 
         $this->app->bindIf(UploadsMedia::class, UploadWithMediaUploader::class);
+        $this->app->bindIf(BrowsesDirectories::class, RealDirectories::class);
     }
 
     public function boot(): void
