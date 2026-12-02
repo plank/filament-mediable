@@ -12,6 +12,7 @@ use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Plank\FilamentMediable\Concerns\BrowsesMediaLibrary;
@@ -79,6 +80,27 @@ class MediaBrowser extends Component implements HasActions, HasSchemas, HasTable
         }
 
         $this->selected[] = $key;
+    }
+
+    protected function acceptsMultipleUploads(): bool
+    {
+        return $this->multiple;
+    }
+
+    /**
+     * @param  Collection<int, Media>  $uploaded
+     */
+    protected function afterUpload(Collection $uploaded): void
+    {
+        foreach ($uploaded as $media) {
+            $countBefore = count($this->selected);
+
+            $this->choose($media->getKey());
+
+            if (count($this->selected) === $countBefore) {
+                break;
+            }
+        }
     }
 
     public function confirm(): void
