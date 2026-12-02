@@ -3,6 +3,7 @@
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Plank\FilamentMediable\Livewire\MediaBrowser;
@@ -120,15 +121,35 @@ it('lets the app take over saving', function () {
         ->and(attachedIds(TestPost::query()->firstOrFail(), 'feature'))->toBe([]);
 });
 
-it('opens the picker modal listing the library', function () {
+it('renders a choose button bound to the field and opens the browser in its modal', function () {
     $media = pickerMedia('hero');
 
     Livewire::test(PostForm::class)
+        ->assertSeeHtml("mountAction('chooseMedia'")
+        ->assertSeeHtml('schemaComponent')
         ->mountAction(TestAction::make('chooseMedia')->schemaComponent('form.feature'))
-        ->assertSee('Choose media');
+        ->assertHasNoErrors();
+
+    Route::get('/picker-modal', fn () => view('filament-mediable::forms.media-picker-modal', [
+        'statePath' => 'data.feature',
+        'multiple' => false,
+        'maxItems' => 1,
+        'selected' => [],
+    ]));
+
+    $this->get('/picker-modal')->assertOk()->assertSee('media-browser', false);
 
     Livewire::test(MediaBrowser::class, ['statePath' => 'data.feature'])
         ->assertCanSeeTableRecords([$media]);
+});
+
+it('renders a remove button with a valid expression for each selected media', function () {
+    $media = pickerMedia('hero');
+    $post = TestPost::query()->create();
+    $post->attachMedia($media, 'feature');
+
+    Livewire::test(PostForm::class, ['post' => $post])
+        ->assertSeeHtml("remove('{$media->getKey()}')");
 });
 
 it('selects a single media and returns it', function () {
