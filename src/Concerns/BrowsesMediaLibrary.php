@@ -87,6 +87,8 @@ trait BrowsesMediaLibrary
                         ->color('success'),
                     TextColumn::make($plugin->getSearchField())
                         ->weight('medium')
+                        ->wrap()
+                        ->extraAttributes(['style' => 'overflow-wrap: anywhere; min-width: 0;'])
                         ->state(fn (Media|array $record): ?string => is_array($record) ? $record['name'] : ($record->{$plugin->getSearchField()} ?: $record->basename))
                         ->searchable(),
                     TextColumn::make('details')
