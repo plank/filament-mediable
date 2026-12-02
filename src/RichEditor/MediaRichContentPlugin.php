@@ -104,7 +104,7 @@ class MediaRichContentPlugin implements RichContentPlugin
                 ->icon(Heroicon::Photo),
             RichEditorTool::make(self::GALLERY_TOOL)
                 ->label('Insert gallery')
-                ->action(arguments: '{ replacing: $getEditor().isActive(\'mediaGallery\'), items: $getEditor().isActive(\'mediaGallery\') ? $getEditor().getAttributes(\'mediaGallery\').items : [] }')
+                ->action(arguments: '{ replacing: $getEditor().isActive(\'mediaGallery\'), items: $getEditor().isActive(\'mediaGallery\') ? $getEditor().getAttributes(\'mediaGallery\').items : [], afterPosition: $getEditor().isActive(\'image\') ? $getEditor().state.selection.to : null }')
                 ->activeKey('mediaGallery')
                 ->icon(Heroicon::RectangleStack),
         ];
@@ -161,6 +161,7 @@ class MediaRichContentPlugin implements RichContentPlugin
 
                 $command = match (true) {
                     $multiple && $replacing => EditorCommand::make('updateAttributes', arguments: ['mediaGallery', ['items' => $items->all()]]),
+                    $multiple && filled($arguments['afterPosition'] ?? null) => EditorCommand::make('insertContentAt', arguments: [(int) $arguments['afterPosition'], ['type' => 'mediaGallery', 'attrs' => ['items' => $items->all()]]]),
                     $multiple => EditorCommand::make('insertContent', arguments: [['type' => 'mediaGallery', 'attrs' => ['items' => $items->all()]]]),
                     $replacing => EditorCommand::make('updateAttributes', arguments: ['image', $this->imageAttributes($items->first())]),
                     default => EditorCommand::make('insertContent', arguments: [['type' => 'image', 'attrs' => $this->imageAttributes($items->first())]]),
