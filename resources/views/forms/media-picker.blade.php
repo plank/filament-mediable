@@ -56,7 +56,7 @@
                                     color="danger"
                                     size="sm"
                                     label="Remove"
-                                    x-on:click="remove(@js($item->getKey()))"
+                                    x-on:click="remove('{{ $item->getKey() }}')"
                                 />
                             </div>
                         @endunless
@@ -66,7 +66,7 @@
         @endif
 
         @if (! $isDisabled && ($isMultiple ? $getMaxItems() === null || $media->count() < $getMaxItems() : true))
-            <div>{{ $getChooseAction() }}</div>
+            <div>{{ $getAction('chooseMedia') }}</div>
         @endif
     </div>
 </x-dynamic-component>
