@@ -175,8 +175,7 @@ class MediaPicker extends Field
             ->size('sm')
             ->modalHeading('Choose media')
             ->modalWidth(Width::SevenExtraLarge)
-            ->modalSubmitAction(false)
-            ->modalCancelActionLabel('Close')
+            ->modalFooterActions([])
             ->disabled(fn (): bool => $this->isDisabled())
             ->modalContent(fn (): View => view('filament-mediable::forms.media-picker-modal', [
                 'statePath' => $this->getStatePath(),
