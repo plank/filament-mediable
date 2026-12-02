@@ -3,4 +3,4 @@
     'multiple' => $multiple,
     'maxItems' => $maxItems,
     'selected' => $selected,
-], key: 'media-browser-'.$statePath)
+], 'media-browser-'.$statePath)
