@@ -17,7 +17,10 @@ use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Plank\FilamentMediable\Contracts\BrowsesDirectories;
 use Plank\FilamentMediable\Contracts\UploadsMedia;
@@ -194,22 +197,33 @@ trait BrowsesMediaLibrary
             ->schema([
                 FileUpload::make('files')
                     ->label('Files')
-                    ->multiple()
+                    ->multiple($this->acceptsMultipleUploads())
                     ->storeFiles(false)
                     ->required(),
             ])
             ->action(function (array $data) use ($plugin): void {
                 $upload = app(UploadsMedia::class);
 
-                foreach ($data['files'] as $file) {
-                    $upload($file, $this->getCurrentDirectory(), $plugin->getDisk());
-                }
+                $uploaded = collect(Arr::wrap($data['files']))
+                    ->map(fn (UploadedFile $file): Media => $upload($file, $this->getCurrentDirectory(), $plugin->getDisk()));
 
                 $this->flushCachedTableRecords();
+
+                $this->afterUpload($uploaded);
 
                 Notification::make()->title('Media uploaded')->success()->send();
             });
     }
+
+    protected function acceptsMultipleUploads(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @param  Collection<int, Media>  $uploaded
+     */
+    protected function afterUpload(Collection $uploaded): void {}
 
     protected function newFolderAction(): Action
     {
