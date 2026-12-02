@@ -192,3 +192,14 @@ it('preselects the media being replaced in the picker', function () {
         ->and($method->invoke($plugin, ['replacing' => true, 'items' => [['id' => 'a'], ['id' => null], ['id' => 'b']]], true))->toBe(['a', 'b'])
         ->and($method->invoke($plugin, ['items' => [['id' => 'a']]], true))->toBe([]);
 });
+
+it('inserts a gallery after a selected image instead of replacing it', function () {
+    [$a, $b] = [bodyMedia('a'), bodyMedia('b')];
+
+    Livewire::test(BodyForm::class)
+        ->call('mountAction', 'mediaGallery', ['editorSelection' => ['type' => 'node', 'anchor' => 3], 'replacing' => false, 'items' => [], 'afterPosition' => 4], ['schemaComponent' => 'form.body'])
+        ->callMountedAction(['ids' => [$a->getKey(), $b->getKey()]])
+        ->assertDispatched('run-rich-editor-commands', fn (string $event, array $params): bool => $params['commands'][0]['name'] === 'insertContentAt'
+            && $params['commands'][0]['arguments'][0] === 4
+            && $params['commands'][0]['arguments'][1]['type'] === 'mediaGallery');
+});

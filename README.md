@@ -9,7 +9,7 @@ The package ships a `RichContentPlugin` that adds two toolbar tools to Filament'
 - `mediaImage` inserts a single image, `<img src alt data-media-id>`.
 - `mediaGallery` inserts several images as `<div class="slider"><div class="bxslider"><div><img src alt data-media-id></div>…</div></div>`.
 
-Select an inserted image or gallery and click its tool again to replace it. Press Delete to remove it.
+Select an inserted image or gallery and click its tool again to replace it. Clicking the gallery tool while an image is selected inserts the gallery after the image. Press Delete to remove it.
 
 ```php
 use Filament\Forms\Components\RichEditor;
