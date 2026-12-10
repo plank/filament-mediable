@@ -211,3 +211,36 @@ it('lists uploads made in the picker straight away', function () {
         ->callTableAction('select', $uploaded)
         ->assertDispatched('media-picked', statePath: 'data.feature', ids: [$uploaded->getKey()]);
 });
+
+it('selects and confirms a media uploaded in single mode', function () {
+    $component = Livewire::test(MediaBrowser::class, ['statePath' => 'data.feature']);
+
+    $component->callAction(TestAction::make('upload')->table(), ['files' => UploadedFile::fake()->image('fresh.jpg')]);
+
+    $uploaded = TestMedia::query()->where('filename', 'fresh')->firstOrFail();
+
+    $component->assertSet('selected', [$uploaded->getKey()])
+        ->assertDispatched('media-picked', statePath: 'data.feature', ids: [$uploaded->getKey()]);
+});
+
+it('adds uploads to the selection in multiple mode without confirming', function () {
+    $existing = pickerMedia('existing');
+
+    $component = Livewire::test(MediaBrowser::class, ['statePath' => 'data.feature', 'multiple' => true, 'selected' => [$existing->getKey()]]);
+
+    $component->callAction(TestAction::make('upload')->table(), ['files' => [UploadedFile::fake()->image('one.jpg'), UploadedFile::fake()->image('two.jpg')]]);
+
+    $ids = TestMedia::query()->whereIn('filename', ['one', 'two'])->orderBy('filename')->get()->modelKeys();
+
+    $component->assertSet('selected', [$existing->getKey(), ...$ids])
+        ->assertNotDispatched('media-picked');
+});
+
+it('stops adding uploads at the item limit and warns', function () {
+    $component = Livewire::test(MediaBrowser::class, ['statePath' => 'data.feature', 'multiple' => true, 'maxItems' => 1]);
+
+    $component->callAction(TestAction::make('upload')->table(), ['files' => [UploadedFile::fake()->image('one.jpg'), UploadedFile::fake()->image('two.jpg')]]);
+
+    expect($component->get('selected'))->toHaveCount(1);
+    $component->assertNotified('You can select up to 1 items');
+});
