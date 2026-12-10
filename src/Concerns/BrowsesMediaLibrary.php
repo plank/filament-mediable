@@ -205,7 +205,8 @@ trait BrowsesMediaLibrary
                 $upload = app(UploadsMedia::class);
 
                 $uploaded = collect(Arr::wrap($data['files']))
-                    ->map(fn (UploadedFile $file): Media => $upload($file, $this->getCurrentDirectory(), $plugin->getDisk()));
+                    ->map(fn (UploadedFile $file): Media => $upload($file, $this->getCurrentDirectory(), $plugin->getDisk()))
+                    ->values();
 
                 $this->flushCachedTableRecords();
 
