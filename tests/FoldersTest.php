@@ -242,6 +242,17 @@ it('offers existing directories and a typed new path when moving', function () {
         ->and($options('new dir'))->toBe(['new-dir' => 'New folder: new-dir']);
 });
 
+it('offers the current folder as a move destination even when it holds no media', function () {
+    storedMedia('a', 'one');
+
+    $options = fn (?string $search) => (new ReflectionMethod(MediaLibrary::class, 'directoryOptions'))
+        ->invoke(Livewire::withQueryParams(['directory' => 'fresh'])->test(MediaLibrary::class)->instance(), $search);
+
+    expect($options(null))->toBe(['/' => '/ (root)', 'a' => 'a', 'fresh' => 'fresh'])
+        ->and($options('fresh'))->toBe(['fresh' => 'fresh'])
+        ->and($options('zzz'))->toBe(['zzz' => 'New folder: zzz']);
+});
+
 it('refuses to delete media attached to content', function () {
     $media = storedMedia('a', 'one');
     attach($media, 'App\\Models\\Article', 3);

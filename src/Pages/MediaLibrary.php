@@ -287,6 +287,11 @@ class MediaLibrary extends Page implements HasTable
         $plugin = FilamentMediablePlugin::get();
         $directories = app(BrowsesDirectories::class)->directories($plugin->getModel(), $plugin->getDisk(), $search);
         $options = array_combine($directories, $directories);
+        $current = $this->getCurrentDirectory();
+
+        if ($current !== '' && (blank($search) || str_contains($current, $search))) {
+            $options[$current] = $current;
+        }
 
         if (blank($search)) {
             return ['/' => '/ (root)'] + $options;
