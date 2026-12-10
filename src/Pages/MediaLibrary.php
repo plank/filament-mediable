@@ -356,7 +356,7 @@ class MediaLibrary extends Page implements HasTable
     protected function deleteSchema(): array
     {
         return [
-            Checkbox::make('detach')
+            Checkbox::make('deleteAttached')
                 ->label('Detach from content and delete')
                 ->helperText('Media still attached to content is kept unless this is checked.'),
         ];
@@ -365,9 +365,9 @@ class MediaLibrary extends Page implements HasTable
     /**
      * @param  Collection<array-key, Media>  $records
      */
-    protected function deleteRecords(Collection $records, bool $detach): void
+    protected function deleteRecords(Collection $records, bool $deleteAttached): void
     {
-        $result = app(DeleteMedia::class)($records, $detach);
+        $result = app(DeleteMedia::class)($records, $deleteAttached);
 
         $this->flushCachedTableRecords();
 
@@ -394,7 +394,7 @@ class MediaLibrary extends Page implements HasTable
                     : 'Attached to: '.collect($attachments)->map(fn (int $count, string $type): string => "{$count}x ".class_basename($type))->implode(', ').'.';
             })
             ->schema($this->deleteSchema())
-            ->action(fn (Media $record, array $data) => $this->deleteRecords(collect([$record]), (bool) ($data['detach'] ?? false)));
+            ->action(fn (Media $record, array $data) => $this->deleteRecords(collect([$record]), (bool) ($data['deleteAttached'] ?? false)));
     }
 
     protected function bulkDeleteAction(): BulkAction
@@ -407,7 +407,7 @@ class MediaLibrary extends Page implements HasTable
             ->modalHeading('Delete media')
             ->modalDescription('This permanently deletes the files and their variants.')
             ->schema($this->deleteSchema())
-            ->action(fn (Collection $records, array $data) => $this->deleteRecords($records, (bool) ($data['detach'] ?? false)))
+            ->action(fn (Collection $records, array $data) => $this->deleteRecords($records, (bool) ($data['deleteAttached'] ?? false)))
             ->deselectRecordsAfterCompletion();
     }
 

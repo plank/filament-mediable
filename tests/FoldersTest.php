@@ -271,7 +271,7 @@ it('refuses to delete media attached to content', function () {
         ->assertMountedActionModalDontSee('App\\Models\\Article');
 
     Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
-        ->callAction(TestAction::make('delete')->table($media), ['detach' => false]);
+        ->callAction(TestAction::make('delete')->table($media), ['deleteAttached' => false]);
 
     expect($media->fresh())->not->toBeNull();
     Storage::disk('media')->assertExists('a/one.jpg');
@@ -282,7 +282,7 @@ it('detaches and deletes media attached to content', function () {
     attach($media);
 
     Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
-        ->callAction(TestAction::make('delete')->table($media), ['detach' => true]);
+        ->callAction(TestAction::make('delete')->table($media), ['deleteAttached' => true]);
 
     expect(TestMedia::query()->count())->toBe(0)
         ->and(DB::table('mediables')->count())->toBe(0);

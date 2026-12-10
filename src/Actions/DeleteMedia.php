@@ -13,7 +13,7 @@ class DeleteMedia
      * @param  Collection<array-key, Media>  $media
      * @return array{deleted: int, skipped: int}
      */
-    public function __invoke(Collection $media, bool $detach = false): array
+    public function __invoke(Collection $media, bool $deleteAttached = false): array
     {
         $attached = $this->attachedIds($media);
         $deleted = 0;
@@ -22,7 +22,7 @@ class DeleteMedia
         foreach ($media as $item) {
             $isAttached = in_array((string) $item->getKey(), $attached, true);
 
-            if ($isAttached && ! $detach) {
+            if ($isAttached && ! $deleteAttached) {
                 $skipped++;
 
                 continue;
