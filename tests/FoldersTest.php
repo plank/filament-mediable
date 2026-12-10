@@ -38,6 +38,20 @@ function attach(Media $media, string $type = 'post', int $id = 1): void
     DB::table('mediables')->insert(['media_id' => $media->getKey(), 'mediable_type' => $type, 'mediable_id' => $id, 'tag' => 'feature', 'order' => 1]);
 }
 
+function createStoredWithTitle(string $directory, string $filename, string $title): TestMedia
+{
+    $media = storedMedia($directory, $filename);
+    $media->translateOrNew('en')->title = $title;
+    $media->save();
+
+    return $media;
+}
+
+function listedKeys($component): array
+{
+    return $component->instance()->getTableRecords()->keys()->all();
+}
+
 beforeEach(function () {
     Filament::setCurrentPanel('admin');
     Storage::fake('media');
@@ -58,6 +72,7 @@ it('derives immediate sub-folders with recursive counts', function () {
 
     expect($folders(''))->toBe(['a' => 3, 'a_b' => 1, 'ab' => 1, 'd' => 1])
         ->and($folders('a'))->toBe(['a/b' => 2])
+        ->and($folders('a/b'))->toBe(['a/b/c' => 1])
         ->and($folders('a/b/c'))->toBe([])
         ->and($folders('a_'))->toBe([]);
 });
@@ -162,15 +177,6 @@ it('does not allow folders to be selected or acted on', function () {
         ->assertTableActionVisible('openFolder', 'folder:a');
 });
 
-function createStoredWithTitle(string $directory, string $filename, string $title): TestMedia
-{
-    $media = storedMedia($directory, $filename);
-    $media->translateOrNew('en')->title = $title;
-    $media->save();
-
-    return $media;
-}
-
 it('opens a new folder without storing it', function () {
     Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
         ->callAction(TestAction::make('newFolder')->table(), ['name' => 'New Folder'])
@@ -219,12 +225,14 @@ it('moves media in bulk and reports conflicts', function () {
     $second = storedMedia('a', 'two');
     storedMedia('b', 'two');
 
-    Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
+    $component = Livewire::withQueryParams(['directory' => 'a'])->test(MediaLibrary::class)
         ->selectTableRecords([$first->getKey(), $second->getKey()])
         ->callAction(TestAction::make('bulkMove')->table()->bulk(), ['directory' => 'b']);
 
     expect($first->fresh()->directory)->toBe('b')
         ->and($second->fresh()->directory)->toBe('a');
+
+    $component->assertNotified('Moved 1, 1 failed because a file already exists there');
 });
 
 it('offers existing directories and a typed new path when moving', function () {
@@ -356,11 +364,6 @@ it('previews with the original url by default', function () {
 
     expect(FilamentMediablePlugin::get()->getPreviewUrl($media))->toBe($media->getUrl());
 });
-
-function listedKeys($component): array
-{
-    return $component->instance()->getTableRecords()->keys()->all();
-}
 
 it('lists the records of the folder after opening it', function () {
     $root = storedMedia('', 'root');
